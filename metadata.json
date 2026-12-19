@@ -1,0 +1,6 @@
+{
+  "name": "PathFinder AI",
+  "description": "AI-powered career guidance, visual route maps with Plan B/C backups, exam deadlines, cached syllabus and study notes, topic-wise mock tests, previous year practice papers, and a multimodal doubt assistant for students.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

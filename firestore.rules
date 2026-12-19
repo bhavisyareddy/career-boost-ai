@@ -1,0 +1,362 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isStr(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isNonEmptyStr(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isBoundedList(val, maxLen) {
+      return val is list && val.size() <= maxLen;
+    }
+
+    // Entity validators (used on BOTH create and update)
+    function isValidUserProfile(data, uid) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'themePreference', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'educationLevel', 'interests',
+          'favoriteSubjects', 'strengths', 'activeCareerId', 'activeCareerTitle',
+          'activeExamName', 'themePreference', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == uid
+        && isValidId(data.uid)
+        && isStr(data.displayName, 120)
+        && isStr(data.email, 180)
+        && (!('educationLevel' in data) || isStr(data.educationLevel, 120))
+        && (!('interests' in data) || isStr(data.interests, 600))
+        && (!('favoriteSubjects' in data) || isStr(data.favoriteSubjects, 400))
+        && (!('strengths' in data) || isStr(data.strengths, 400))
+        && (!('activeCareerId' in data) || isStr(data.activeCareerId, 128))
+        && (!('activeCareerTitle' in data) || isStr(data.activeCareerTitle, 160))
+        && (!('activeExamName' in data) || isStr(data.activeExamName, 160))
+        && data.themePreference in ['light', 'dark', 'system']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCareerRoadmap(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'title', 'category', 'reason', 'primaryExams',
+          'steps', 'planB', 'planC', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'title', 'category', 'reason', 'primaryExams',
+          'steps', 'planB', 'planC', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == uid
+        && isValidId(data.uid)
+        && isNonEmptyStr(data.title, 160)
+        && data.category in ['Government', 'Entrance', 'Private', 'Hybrid']
+        && isStr(data.reason, 1000)
+        && isBoundedList(data.primaryExams, 15)
+        && isBoundedList(data.steps, 20)
+        && data.planB is map
+        && data.planC is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidExamPrep(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'examSlug', 'examName', 'category', 'overview',
+          'deadlines', 'syllabus', 'sources', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'examSlug', 'examName', 'category', 'overview',
+          'deadlines', 'syllabus', 'sources', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == uid
+        && isValidId(data.uid)
+        && isValidId(data.examSlug)
+        && isNonEmptyStr(data.examName, 160)
+        && isStr(data.category, 80)
+        && data.overview is map
+        && isBoundedList(data.deadlines, 15)
+        && isBoundedList(data.syllabus, 20)
+        && isBoundedList(data.sources, 20)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudyNote(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'examSlug', 'examName', 'subject', 'topic',
+          'content', 'keyPoints', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'examSlug', 'examName', 'subject', 'topic',
+          'content', 'keyPoints', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == uid
+        && isValidId(data.uid)
+        && isValidId(data.examSlug)
+        && isNonEmptyStr(data.examName, 160)
+        && isNonEmptyStr(data.subject, 160)
+        && isNonEmptyStr(data.topic, 200)
+        && isNonEmptyStr(data.content, 40000)
+        && isBoundedList(data.keyPoints, 20)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPreviousPaper(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'examSlug', 'examName', 'year', 'officialSourceUrl',
+          'questions', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'examSlug', 'examName', 'year', 'officialSourceUrl',
+          'questions', 'createdAt'
+        ])
+        && data.uid == uid
+        && isValidId(data.uid)
+        && isValidId(data.examSlug)
+        && isNonEmptyStr(data.examName, 160)
+        && isNonEmptyStr(data.year, 20)
+        && isStr(data.officialSourceUrl, 400)
+        && isBoundedList(data.questions, 25)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMockAttempt(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'examSlug', 'examName', 'subject', 'topic', 'mode',
+          'difficulty', 'questionCount', 'score', 'correctCount', 'wrongCount',
+          'skippedCount', 'accuracy', 'timeTakenSec', 'levelRating',
+          'strongTopics', 'weakTopics', 'nextStudyTip', 'questionsSummary', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'examSlug', 'examName', 'subject', 'topic', 'mode',
+          'difficulty', 'questionCount', 'score', 'correctCount', 'wrongCount',
+          'skippedCount', 'accuracy', 'timeTakenSec', 'levelRating',
+          'strongTopics', 'weakTopics', 'nextStudyTip', 'questionsSummary', 'createdAt'
+        ])
+        && data.uid == uid
+        && isValidId(data.uid)
+        && isValidId(data.examSlug)
+        && isNonEmptyStr(data.examName, 160)
+        && isStr(data.subject, 160)
+        && isStr(data.topic, 200)
+        && data.mode in ['topic', 'full', 'weak_retry']
+        && data.difficulty in ['Easy', 'Moderate', 'Hard']
+        && data.questionCount is int && data.questionCount >= 1 && data.questionCount <= 50
+        && data.score is number && data.score >= 0 && data.score <= 500
+        && data.correctCount is int && data.correctCount >= 0 && data.correctCount <= 50
+        && data.wrongCount is int && data.wrongCount >= 0 && data.wrongCount <= 50
+        && data.skippedCount is int && data.skippedCount >= 0 && data.skippedCount <= 50
+        && data.accuracy is number && data.accuracy >= 0 && data.accuracy <= 100
+        && data.timeTakenSec is int && data.timeTakenSec >= 0 && data.timeTakenSec <= 36000
+        && data.levelRating in ['Beginner', 'Intermediate', 'Advanced']
+        && isBoundedList(data.strongTopics, 25)
+        && isBoundedList(data.weakTopics, 25)
+        && isStr(data.nextStudyTip, 1200)
+        && isBoundedList(data.questionsSummary, 40)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidTopicProgress(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'examSlug', 'examName', 'subject', 'topic',
+          'completed', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'examSlug', 'examName', 'subject', 'topic',
+          'completed', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == uid
+        && isValidId(data.uid)
+        && isValidId(data.examSlug)
+        && isStr(data.examName, 160)
+        && isStr(data.subject, 160)
+        && isStr(data.topic, 200)
+        && data.completed is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChatMessage(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'role', 'text', 'attachmentName', 'careerContext',
+          'examContext', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'role', 'text', 'attachmentName', 'careerContext',
+          'examContext', 'createdAt'
+        ])
+        && data.uid == uid
+        && isValidId(data.uid)
+        && data.role in ['user', 'assistant']
+        && isNonEmptyStr(data.text, 20000)
+        && isStr(data.attachmentName, 200)
+        && isStr(data.careerContext, 200)
+        && isStr(data.examContext, 200)
+        && data.createdAt is timestamp;
+    }
+
+    // Student private profile (PII strictly owner-only)
+    match /users/{uid}/profile/{profileId} {
+      allow get: if isOwner(uid) && isValidId(profileId);
+      allow list: if isOwner(uid) && resource.data.uid == request.auth.uid;
+      allow create: if isVerified() && isOwner(uid) && isValidId(profileId)
+        && isValidUserProfile(incoming(), uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidUserProfile(incoming(), uid)
+        && isVerified() && isOwner(uid) && isValidId(profileId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'email', 'educationLevel', 'interests',
+          'favoriteSubjects', 'strengths', 'activeCareerId', 'activeCareerTitle',
+          'activeExamName', 'themePreference', 'updatedAt'
+        ]);
+      allow delete: if isVerified() && isOwner(uid) && isValidId(profileId);
+    }
+
+    // Saved career roadmaps
+    match /users/{uid}/careers/{careerId} {
+      allow get: if isOwner(uid) && isValidId(careerId);
+      allow list: if isOwner(uid) && resource.data.uid == request.auth.uid;
+      allow create: if isVerified() && isOwner(uid) && isValidId(careerId)
+        && isValidCareerRoadmap(incoming(), uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidCareerRoadmap(incoming(), uid)
+        && isVerified() && isOwner(uid) && isValidId(careerId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'category', 'reason', 'primaryExams',
+          'steps', 'planB', 'planC', 'updatedAt'
+        ]);
+      allow delete: if isVerified() && isOwner(uid) && isValidId(careerId);
+    }
+
+    // Cached exam syllabus, deadlines, and official details
+    match /users/{uid}/exams/{examId} {
+      allow get: if isOwner(uid) && isValidId(examId);
+      allow list: if isOwner(uid) && resource.data.uid == request.auth.uid;
+      allow create: if isVerified() && isOwner(uid) && isValidId(examId)
+        && isValidExamPrep(incoming(), uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidExamPrep(incoming(), uid)
+        && isVerified() && isOwner(uid) && isValidId(examId)
+        && incoming().uid == existing().uid
+        && incoming().examSlug == existing().examSlug
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'examName', 'category', 'overview', 'deadlines',
+          'syllabus', 'sources', 'updatedAt'
+        ]);
+      allow delete: if isVerified() && isOwner(uid) && isValidId(examId);
+    }
+
+    // Cached study notes per topic
+    match /users/{uid}/notes/{noteId} {
+      allow get: if isOwner(uid) && isValidId(noteId);
+      allow list: if isOwner(uid) && resource.data.uid == request.auth.uid;
+      allow create: if isVerified() && isOwner(uid) && isValidId(noteId)
+        && isValidStudyNote(incoming(), uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidStudyNote(incoming(), uid)
+        && isVerified() && isOwner(uid) && isValidId(noteId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'content', 'keyPoints', 'updatedAt'
+        ]);
+      allow delete: if isVerified() && isOwner(uid) && isValidId(noteId);
+    }
+
+    // Cached previous year practice papers
+    match /users/{uid}/papers/{paperId} {
+      allow get: if isOwner(uid) && isValidId(paperId);
+      allow list: if isOwner(uid) && resource.data.uid == request.auth.uid;
+      allow create: if isVerified() && isOwner(uid) && isValidId(paperId)
+        && isValidPreviousPaper(incoming(), uid)
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerified() && isOwner(uid) && isValidId(paperId);
+    }
+
+    // Saved mock test attempts
+    match /users/{uid}/mockAttempts/{attemptId} {
+      allow get: if isOwner(uid) && isValidId(attemptId);
+      allow list: if isOwner(uid) && resource.data.uid == request.auth.uid;
+      allow create: if isVerified() && isOwner(uid) && isValidId(attemptId)
+        && isValidMockAttempt(incoming(), uid)
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerified() && isOwner(uid) && isValidId(attemptId);
+    }
+
+    // Lightweight topic completion progress toggles
+    match /users/{uid}/progress/{topicKey} {
+      allow get: if isOwner(uid) && isValidId(topicKey);
+      allow list: if isOwner(uid) && resource.data.uid == request.auth.uid;
+      allow create: if isVerified() && isOwner(uid) && isValidId(topicKey)
+        && isValidTopicProgress(incoming(), uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidTopicProgress(incoming(), uid)
+        && isVerified() && isOwner(uid) && isValidId(topicKey)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'completed', 'updatedAt'
+        ]);
+      allow delete: if isVerified() && isOwner(uid) && isValidId(topicKey);
+    }
+
+    // Doubt assistant chat messages
+    match /users/{uid}/chatHistory/{msgId} {
+      allow get: if isOwner(uid) && isValidId(msgId);
+      allow list: if isOwner(uid) && resource.data.uid == request.auth.uid;
+      allow create: if isVerified() && isOwner(uid) && isValidId(msgId)
+        && isValidChatMessage(incoming(), uid)
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerified() && isOwner(uid) && isValidId(msgId);
+    }
+  }
+}
